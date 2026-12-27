@@ -1,5 +1,5 @@
 """Reads an upload: finds the program of Venta in it and prepares it for Ghidra. Never contacts anything."""
-import base64,hashlib,io,json,struct,zipfile,zlib
+import base64,hashlib,io,json,re,struct,zipfile,zlib
 from pathlib import Path
 AH510="4b00c61c1915aaff71788f744b840d409e991e4654d9f92dd7a413c15849c542" # Venta Original Firmware 1.0.0.6
 LAYOUT=[("nvs",0x9000,0x5000),("otadata",0xE000,0x2000),("app0",0x10000,0x1E0000),("app1",0x1F0000,0x1E0000),("eeprom",0x3D0000,0x8000),("spiffs",0x3D8000,0x28000)]
@@ -94,6 +94,8 @@ class Upload:
     def unpack(z,i):
         try:return z.read(i)
         except (zipfile.BadZipFile,zlib.error,RuntimeError,NotImplementedError):raise Problem("damaged") # also: encrypted
+    def model(s): # as the owner typed it into the diagnostic firmware
+        m=re.search(r"^- Model on the label: *([\w][\w ./+-]{0,38})",s.report,re.M);return m[1].strip() if m else ""
     def same_layout(s):
         return None if s.partitions is None else [(p["label"],p["address"],p["size"]) for p in s.partitions]==LAYOUT
 

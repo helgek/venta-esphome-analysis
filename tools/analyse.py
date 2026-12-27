@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyses the backup in input/ with Ghidra and writes the results. GitHub runs this after every upload.
+"""Analyses the uploaded backup with Ghidra and writes the results. GitHub runs this after every upload.
 
   tools/analyse.py --ghidra <folder of Ghidra>
 
@@ -21,7 +21,7 @@ SAY={
  "public":("Dieses Repository ist öffentlich. Lösche es bitte sofort (Settings, ganz unten) und lege es als **privates** Repository neu an. Das Programm gehört Venta und darf nicht öffentlich sein.","This repository is public. Please delete it now (Settings, at the bottom) and create it again as a **private** one. The program belongs to Venta and must not be public."),
  "not_esp32":("Die Datei enthält kein Programm für einen ESP32. Lade bitte die ZIP-Datei hoch, die dir das Gerät angeboten hat, ohne sie zu entpacken.","The file holds no program for an ESP32. Please upload the ZIP file from your device without unpacking it."),
  "damaged":("Die Datei ist beschädigt oder unvollständig. Lade sie bitte noch einmal vom Gerät herunter und dann hier hoch.","The file is damaged or incomplete. Please download it from the device again and upload it here."),
- "no_program":("In der Sicherung ist keine Venta Original Firmware enthalten.","The backup does not contain the Venta Original Firmware."),
+ "no_program":("In der Sicherung ist keine vollständige Venta Original Firmware enthalten. Lass das Gerät, wie es ist, und [bitte um Hilfe](https://github.com/helgek/venta-esphome/issues/new?template=1-device.yml), bevor du etwas anderes versuchst.","The backup does not contain a complete Venta Original Firmware. Leave the device as it is and [ask for help](https://github.com/helgek/venta-esphome/issues/new?template=1-device.yml) before you try anything else."),
  "ghidra":("Ghidra konnte das Programm nicht auswerten. Bitte um Hilfe, dann sehen wir es uns an.","Ghidra could not analyse the program. Please ask for help, then we will look at it.")}
 RESULT={
  "supported":("Das ist genau das Programm des AH510. Dein Gerät wird wahrscheinlich schon unterstützt.","This is exactly the program of the AH510. Your device is probably supported already."),
@@ -110,7 +110,7 @@ def known_texts():
 def table(upload,pins,use,fan,bus,share,result,control):
     i=upload.image;yes=lambda v:"not in the file" if v is None else "yes" if v else "**no**";w=lambda p:", ".join(sorted(use.get(p,())))or"set up"
     r=[MARK,"# Findings","","Read from the program by a tool, not checked on the device. **Before anything is switched, the fan and its protection have to be confirmed.** Mark each line as certain, likely or open and name the source.","",
-     "## Proposal","",RESULT[result][1].replace("**",""),"","## Device","","| | Value |","|---|---|","| Model on the label | please add |","| Version of the Venta Original Firmware | please add |",
+     "## Proposal","",RESULT[result][1].replace("**",""),"","## Device","","| | Value |","|---|---|",f"| Model on the label | {upload.model() or 'please add'} |","| Version of the Venta Original Firmware | please add |",
      f"| Chip | {i.chip} |",f"| Flash | {upload.size//0x100000} MB |" if upload.size else "| Flash | not in the file |",f"| Memory layout same as AH510 | {yes(upload.same_layout())} |",f"| SHA-256 of the program | `{i.sha}` |",f"| Functions also found in the AH510 | {share:.0%} |",f"| Function that controls the fan | {control} |","",
      "## Pins","","| Pin | Direction | Use in the program | In the AH510 | |","|---|---|---|---|---|"]
     for p in sorted(set(pins)|set(PINS) if pins else ()):
@@ -126,7 +126,7 @@ def summary(upload,pins,bus,share,result,control): # short facts for the device 
     return "\n".join([f"Proposal: {result}",f"Chip: {upload.image.chip}",f"Flash: {upload.size//0x100000 if upload.size else '?'} MB",f"Memory layout same as AH510: {yes[upload.same_layout()]}",f"Program: {upload.image.sha}",f"Functions also found in the AH510: {share:.0%}",f"Function that controls the fan: {control}",f"Pins different from the AH510: {', '.join(odd) or ('none' if pins else 'not recognised')}",f"I2C: {', '.join(f'{a:#04x}' for a in sorted(bus)) or 'not found'}"])
 
 def message(result,upload,repo,facts):
-    home=f"https://github.com/{repo}";report=f"{PROJECT}/issues/new?"+urlencode({"template":"1-device.yml","findings":facts},quote_via=quote)
+    home=f"https://github.com/{repo}";report=f"{PROJECT}/issues/new?"+urlencode({"template":"1-device.yml","model":upload.model(),"findings":facts},quote_via=quote)
     claude="https://claude.ai/code?prompt="+quote("Read CLAUDE.md and complete findings/DEVICE.md for my device. Tell me at the end what is certain, what is open and what I can do next.")
     def part(n):
         t=lambda *x:x[n];r=["## "+t("Ergebnis","Result"),"",RESULT[result][n],""]
@@ -154,14 +154,14 @@ def run(upload,program,repo):
     ways.joinpath("new-texts.txt").write_text("Texts in the program that the AH510 does not have.\n\n"+"\n".join(sorted(t for t in texts(i) if short(t) not in known_texts()))+"\n")
     out=ROOT/"findings";out.mkdir(exist_ok=True);facts=table(upload,pins,use,fan,bus,share,result,control);doc=out/"DEVICE.md"
     if not doc.exists() or doc.read_text().startswith(MARK):doc.write_text(facts)
-    (out/"device.json").write_text(json.dumps({"schema":"venta-device-v1","result":result,"chip":i.chip,"flash_bytes":upload.size,"program_sha256":i.sha,"same_layout_as_ah510":upload.same_layout(),"partitions":upload.partitions,"functions_shared_with_ah510":round(share,3),"fan_control":control,"pins":{str(p):{"direction":pins[p],"use":sorted(use.get(p,())),"fan":bool(fan and p in fan[1]),"same_as_ah510":p in PINS and PINS[p][0]==pins[p]} for p in sorted(pins)},"i2c":[f"{a:#04x}" for a in sorted(bus)],"confirmed_on_device":False},indent=1)+"\n")
+    (out/"device.json").write_text(json.dumps({"schema":"venta-device-v1","result":result,"model":upload.model(),"chip":i.chip,"flash_bytes":upload.size,"program_sha256":i.sha,"same_layout_as_ah510":upload.same_layout(),"partitions":upload.partitions,"functions_shared_with_ah510":round(share,3),"fan_control":control,"pins":{str(p):{"direction":pins[p],"use":sorted(use.get(p,())),"fan":bool(fan and p in fan[1]),"same_as_ah510":p in PINS and PINS[p][0]==pins[p]} for p in sorted(pins)},"i2c":[f"{a:#04x}" for a in sorted(bus)],"confirmed_on_device":False},indent=1)+"\n")
     return result,message(result,upload,repo,summary(upload,pins,bus,share,result,control))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument("--ghidra",required=True);p.add_argument("--file",type=Path);a=p.parse_args()
     work=ROOT/"work";work.mkdir(exist_ok=True);repo=os.environ.get("GITHUB_REPOSITORY","OWNER/REPOSITORY");upload=None
     try:
-        files=[a.file] if a.file else [f for f in sorted((ROOT/"input").iterdir()) if f.suffix.lower() in(".zip",".bin")]
+        files=[a.file] if a.file else [f for d in(ROOT/"input",ROOT) if d.is_dir() for f in sorted(d.iterdir()) if f.suffix.lower() in(".zip",".bin")]
         if not files:print("Nothing uploaded yet.");return
         if os.environ.get("PRIVATE")=="false":raise Problem("public")
         problems=[]

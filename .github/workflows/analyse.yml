@@ -1,7 +1,7 @@
 name: Analyse
 on:
   push:
-    paths: ['input/**']
+    paths: ['*.zip', '*.bin', 'input/**']
   workflow_dispatch:
 permissions:
   contents: write
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: upload
-        run: ls input | grep -qiE '\.(zip|bin)$' && echo "found=yes" >> "$GITHUB_OUTPUT" || echo "Nothing uploaded yet."
+        run: ls . input | grep -qiE '\.(zip|bin)$' && echo "found=yes" >> "$GITHUB_OUTPUT" || echo "Nothing uploaded yet."
       - if: steps.upload.outputs.found && github.event.repository.private
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/ghidra.zip" "$GHIDRA_URL"
