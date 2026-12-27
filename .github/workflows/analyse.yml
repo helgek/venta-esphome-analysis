@@ -1,0 +1,42 @@
+name: Analyse
+on:
+  push:
+    paths: ['input/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency: analyse
+jobs:
+  analyse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GHIDRA: ghidra_12.1.4_PUBLIC
+      GHIDRA_URL: https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip
+      GHIDRA_SHA256: ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db
+    steps:
+      - uses: actions/checkout@v4
+      - id: upload
+        run: ls input | grep -qiE '\.(zip|bin)$' && echo "found=yes" >> "$GITHUB_OUTPUT" || echo "Nothing uploaded yet."
+      - if: steps.upload.outputs.found && github.event.repository.private
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ghidra.zip" "$GHIDRA_URL"
+          echo "$GHIDRA_SHA256  $RUNNER_TEMP/ghidra.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP"
+      - if: steps.upload.outputs.found
+        run: JAVA_HOME="$JAVA_HOME_21_X64" python3 tools/analyse.py --ghidra "$RUNNER_TEMP/$GHIDRA"
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+      - if: steps.upload.outputs.found
+        run: |
+          mkdir -p findings analysis
+          git add findings analysis
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Results of the analysis"
+            git pull -q --rebase origin "$GITHUB_REF_NAME"
+            git push -q origin "HEAD:$GITHUB_REF_NAME"
+          fi
+          gh issue create --title "Ergebnis der Analyse / Result of the analysis" --body-file work/message.md
+        env:
+          GH_TOKEN: ${{ github.token }}
